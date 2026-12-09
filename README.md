@@ -4,7 +4,7 @@
 
 A loan EMI calculator built as a reusable **React** component. It looks and works like a handheld calculator: enter the loan amount, interest rate and tenure on the keypad, press **=**, and it shows your **monthly EMI**, **total interest** and **total payable**. A side panel shows the working step by step, using your own numbers.
 
-### ▶ Live demo: **https://ramabharti8.github.io/emi-calculator/**
+### Live demo: **https://ramabharti8.github.io/emi-calculator/**
 
 ![EMI calculator screenshot](docs/screenshot.png)
 
