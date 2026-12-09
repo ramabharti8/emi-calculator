@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import EmiCalculator from './EmiCalculator.jsx';
@@ -50,5 +50,25 @@ describe('<EmiCalculator />', () => {
     render(<EmiCalculator />);
     await user.click(screen.getByRole('button', { name: /show yearly breakdown/i }));
     expect(screen.getAllByRole('row')).toHaveLength(6); // header + 5 years
+  });
+});
+
+describe('<EmiCalculator /> sliders', () => {
+  it('updates the text field and result when a slider moves', () => {
+    render(<EmiCalculator />);
+    fireEvent.change(screen.getByLabelText('Loan amount slider'), { target: { value: '1000000' } });
+    expect(screen.getByLabelText('Loan amount')).toHaveValue('1000000');
+    expect(screen.getByTestId('emi-value')).toHaveTextContent('20,516.53');
+  });
+});
+
+describe('<EmiCalculator /> formatting', () => {
+  it('groups the amount digits when the field is left', async () => {
+    const user = userEvent.setup();
+    render(<EmiCalculator />);
+    await user.click(screen.getByLabelText('Loan amount'));
+    await user.tab();
+    expect(screen.getByLabelText('Loan amount')).toHaveValue('5,00,000');
+    expect(screen.getByTestId('emi-value')).toHaveTextContent('10,258.27');
   });
 });

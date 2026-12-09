@@ -1,15 +1,21 @@
 # Loan EMI Calculator
 
-A small, self-contained React component that calculates the monthly EMI (Equated Monthly Instalment), total interest and total payable amount for a loan.
+A self-contained React component that calculates the monthly EMI (Equated Monthly Instalment), total interest and total payable amount for a loan.
+
+**Live demo:** https://ramabharti8.github.io/emi-calculator/
+
+![EMI calculator screenshot](docs/screenshot.png)
 
 ## Features
 
-- **Inputs:** loan amount, annual interest rate and tenure (switchable between years and months; the value is converted when you switch).
+- **Inputs:** loan amount, annual interest rate and tenure, each with a text field and a synced slider. Tenure switches between years and months, and the value is converted when you switch.
 - **Validation:** required fields, numeric format, sensible ranges, whole-number tenure. Errors are shown inline once a field has been visited, so users aren't interrupted mid-typing.
-- **Outputs:** monthly EMI, total interest, total payable, a principal-vs-interest split bar, and an optional year-by-year amortisation table.
+- **Outputs:** monthly EMI, total interest, total payable, a 3D principal-vs-interest donut chart, and an optional year-by-year amortisation table.
+- **Readable numbers:** the loan amount is shown with digit grouping (e.g. 5,00,000) once you leave the field.
 - **Live results:** values update as you type; no submit button needed.
 - **Accessible:** labelled inputs, `aria-invalid` / `aria-describedby` for errors, a polite live region for results, keyboard-friendly controls.
-- **Responsive with dark mode**, styled with scoped CSS variables so it drops into any page.
+- **Clean, modern look:** a single card split into inputs and results, thin dividers instead of boxes, an extruded 3D donut chart, raised slider handles and button, over an animated perspective-grid background. Built with plain CSS 3D transforms (no 3D library); motion is switched off for users who prefer reduced motion.
+- **Responsive** down to 320 px wide, styled with scoped CSS variables so it can be re-themed.
 - **Tested:** unit tests for the maths and validation, plus component tests with Testing Library.
 
 ## Getting started
@@ -22,6 +28,10 @@ npm run build    # production build in dist/
 ```
 
 Requires Node.js 18 or later.
+
+## Deployment
+
+Every push to `main` runs the tests, builds the app and publishes it to GitHub Pages through [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). A failing test stops the deploy.
 
 ## Usage
 
@@ -80,7 +90,7 @@ src/
 │   ├── emi.test.js
 │   ├── validation.js           # Pure input validation
 │   └── validation.test.js
-├── App.jsx                     # Demo page
+├── App.jsx                     # Demo page (hero + animated 3D background)
 └── main.jsx
 ```
 
@@ -89,6 +99,7 @@ src/
 - **Logic is separated from UI.** `emi.js` and `validation.js` are plain functions with no React dependency, which keeps them easy to test and reuse (for example on a server or in another framework).
 - **Inputs are kept as strings.** This lets the form tell apart "empty", "not a number" and "out of range", and lets users clear a field without it snapping back to `0`.
 - **Errors appear on blur, results update live.** Showing "minimum 1,000" while someone is still typing the first digit is noisy, so errors wait until the field is left, while valid results appear immediately.
+- **3D effects use CSS only.** Transforms, layered SVG and shadows give depth without pulling in a WebGL library, keeping the bundle small (about 50 KB gzipped).
 - **Formatting is locale-aware** through `Intl.NumberFormat`, so switching currency or locale is a prop change.
 
 ## Tech stack
