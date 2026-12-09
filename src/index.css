@@ -71,7 +71,7 @@ body {
   padding: 64px 16px 40px;
 }
 
-.hero { max-width: 760px; margin-bottom: 44px; text-align: center; }
+.hero { max-width: 820px; margin-bottom: 52px; text-align: center; }
 .hero__badge {
   display: inline-block;
   padding: 6px 14px;
@@ -100,7 +100,38 @@ body {
   background-clip: text;
   color: transparent;
 }
-.hero__lead { margin: 0; color: #9aa3c7; font-size: 1.05rem; line-height: 1.6; }
+.hero__steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #9aa3c7;
+  font-size: 0.95rem;
+}
+.hero__steps li { display: flex; align-items: center; gap: 8px; }
+.hero__steps b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #04111a;
+  font-size: 0.78rem;
+  background: linear-gradient(180deg, #8ff6ff, #22d3ee);
+  box-shadow: 0 2px 0 #0b7f93;
+}
+.hero__steps kbd {
+  padding: 1px 8px;
+  border-radius: 6px;
+  color: #fff;
+  font-family: inherit;
+  font-weight: 700;
+  background: linear-gradient(180deg, #8a90ff, #5b5ff0);
+  box-shadow: 0 2px 0 #2a2d96;
+}
 
 .page__footer {
   max-width: 680px;

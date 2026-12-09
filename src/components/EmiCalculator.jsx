@@ -1,28 +1,26 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { calculateEmi, yearlySchedule } from '../lib/emi.js';
 import { LIMITS, validateLoanInputs } from '../lib/validation.js';
 import './EmiCalculator.css';
 
 const DEFAULTS = { amount: '500000', rate: '8.5', tenure: '5', tenureUnit: 'years' };
-
-// Slider ranges cover the common cases; the text fields accept the full validated range.
-const SLIDERS = {
-  amount: { min: 10_000, max: 20_000_000, step: 10_000 },
-  rate: { min: 0, max: 30, step: 0.05 },
-  years: { min: 1, max: 40, step: 1 },
-  months: { min: 1, max: 480, step: 1 },
-};
-
+const FIELDS = ['amount', 'rate', 'tenure'];
+const FIELD_LABELS = { amount: 'Loan amount', rate: 'Interest rate (p.a.)', tenure: 'Loan tenure' };
+const FIELD_KEYS = { amount: 'Amount', rate: 'Rate', tenure: 'Tenure' };
+const MAX_DIGITS = 12;
 const DONUT_LAYERS = 10;
 
 /**
- * Loan EMI calculator.
+ * Loan EMI calculator styled as a handheld calculator.
+ *
+ * Pick a field (tap its row or the Amount / Rate / Tenure key), enter digits with the
+ * keypad or keyboard, then press "=" (or Enter) to calculate.
  *
  * @param {object}   props
  * @param {string}   [props.currency='INR']   ISO 4217 currency code used for formatting.
  * @param {string}   [props.locale='en-IN']   BCP 47 locale used for number formatting.
  * @param {object}   [props.defaultValues]    Initial { amount, rate, tenure, tenureUnit }.
- * @param {function} [props.onCalculate]      Called with the result (or null when inputs are invalid).
+ * @param {function} [props.onCalculate]      Called after "=" with the result, or null if inputs are invalid.
  */
 export default function EmiCalculator({
   currency = 'INR',
@@ -31,9 +29,16 @@ export default function EmiCalculator({
   onCalculate,
 }) {
   const id = useId();
-  const [form, setForm] = useState({ ...DEFAULTS, ...defaultValues });
+  const initialForm = { ...DEFAULTS, ...defaultValues };
+
+  const [form, setForm] = useState(initialForm);
   const [touched, setTouched] = useState({});
+  const [active, setActive] = useState('amount');
+  const [calculated, setCalculated] = useState(() => validateLoanInputs(initialForm).values);
+  const [pressedKey, setPressedKey] = useState(null);
+  const [flash, setFlash] = useState(0);
   const [showSchedule, setShowSchedule] = useState(false);
+  const inputRefs = useRef({});
 
   const money = useMemo(
     () => new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }),
@@ -49,42 +54,49 @@ export default function EmiCalculator({
       }),
     [locale, currency],
   );
+  const symbol = useMemo(() => currencySymbol(locale, currency), [locale, currency]);
 
   const { errors, values } = validateLoanInputs(form);
-  const result = values ? calculateEmi(values) : null;
-
-  // Primitive key so effects/memos only re-run when the computed loan actually changes.
-  const loanKey = values ? `${values.principal}|${values.annualRate}|${values.tenureMonths}` : '';
+  const result = calculated ? calculateEmi(calculated) : null;
+  const keyOf = (v) => (v ? `${v.principal}|${v.annualRate}|${v.tenureMonths}` : '');
+  const isStale = keyOf(values) !== keyOf(calculated);
 
   const schedule = useMemo(
-    () => (values && showSchedule ? yearlySchedule(values) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [loanKey, showSchedule],
+    () => (calculated && showSchedule ? yearlySchedule(calculated) : []),
+    [calculated, showSchedule],
   );
 
+  // Report the initial (default) calculation once.
   useEffect(() => {
-    onCalculate?.(result ? { ...values, ...result } : null);
+    if (calculated) onCalculate?.({ ...calculated, ...calculateEmi(calculated) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loanKey]);
+  }, []);
+
+  /* ---------------- actions ---------------- */
 
   const setField = (field, value) => setForm((f) => ({ ...f, [field]: value }));
-  const update = (field) => (e) => setField(field, e.target.value);
-  const blur = (field) => () => {
-    setTouched((t) => ({ ...t, [field]: true }));
-    // Show the amount with digit grouping (e.g. 5,00,000) once the user leaves the field.
-    if (field === 'amount' && !errors.amount) {
-      const n = Number(String(form.amount).replace(/,/g, ''));
-      setField('amount', new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n));
+
+  const calculate = () => {
+    setTouched({ amount: true, rate: true, tenure: true });
+    if (!values) {
+      onCalculate?.(null);
+      const firstInvalid = FIELDS.find((f) => errors[f]);
+      if (firstInvalid) setActive(firstInvalid);
+      return;
     }
-  };
-  const slide = (field) => (e) => {
-    setField(field, e.target.value);
-    setTouched((t) => ({ ...t, [field]: true }));
+    setCalculated(values);
+    setFlash((n) => n + 1);
+    onCalculate?.({ ...values, ...calculateEmi(values) });
   };
 
-  const switchUnit = (unit) => {
-    if (unit === form.tenureUnit) return;
+  const selectField = (field) => {
+    setActive(field);
+    inputRefs.current[field]?.focus({ preventScroll: true });
+  };
+
+  const switchUnit = () => {
     setForm((f) => {
+      const unit = f.tenureUnit === 'years' ? 'months' : 'years';
       const n = Number(f.tenure);
       let tenure = f.tenure;
       if (f.tenure !== '' && Number.isFinite(n)) {
@@ -97,164 +109,318 @@ export default function EmiCalculator({
     });
   };
 
-  const reset = () => {
-    setForm({ ...DEFAULTS, ...defaultValues });
+  const allClear = () => {
+    setForm(initialForm);
     setTouched({});
+    setActive('amount');
+    setCalculated(validateLoanInputs(initialForm).values);
+    setShowSchedule(false);
   };
 
+  const press = (key) => {
+    setPressedKey(key);
+    window.setTimeout(() => setPressedKey((k) => (k === key ? null : k)), 140);
+
+    if (key === '=') return calculate();
+    if (key === 'AC') return allClear();
+
+    // Functional update so rapid taps always build on the latest value.
+    const field = active;
+    setForm((f) => {
+      const current = String(f[field]).replace(/,/g, '');
+      return { ...f, [field]: applyKey(current, key, field) };
+    });
+  };
+
+  // Physical keyboard support when focus is on the device but not inside a text field.
+  const onDeviceKeyDown = (e) => {
+    const inField = e.target.tagName === 'INPUT';
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const i = FIELDS.indexOf(active);
+      const next = FIELDS[(i + (e.key === 'ArrowDown' ? 1 : FIELDS.length - 1)) % FIELDS.length];
+      selectField(next);
+      return;
+    }
+    if (inField) return; // native typing + Enter (form submit) handle it
+    const map = { Backspace: '⌫', Delete: 'C', Escape: 'AC', Enter: '=', '=': '=' };
+    const key = /^[0-9.]$/.test(e.key) ? e.key : map[e.key];
+    if (key) {
+      e.preventDefault();
+      press(key);
+    }
+  };
+
+  /* ---------------- render ---------------- */
+
   const visibleError = (field) => (touched[field] ? errors[field] : undefined);
-  const principalShare = result ? (values.principal / result.totalPayment) * 100 : 0;
-  const tenureLimits = form.tenureUnit === 'months' ? LIMITS.tenureMonths : LIMITS.tenureYears;
-  const tenureSlider = form.tenureUnit === 'months' ? SLIDERS.months : SLIDERS.years;
+  const principalShare = result ? (calculated.principal / result.totalPayment) * 100 : 0;
+  const unitShort = form.tenureUnit === 'months' ? 'mo' : 'yr';
+
+  const inputProps = {
+    amount: { prefix: symbol, inputMode: 'none', display: groupDigits(form.amount, locale) },
+    rate: { suffix: '%', inputMode: 'none', display: form.rate },
+    tenure: { suffix: unitShort, inputMode: 'none', display: form.tenure },
+  };
+
+  const keypad = [
+    ['7', '8', '9', 'C'],
+    ['4', '5', '6', '⌫'],
+    ['1', '2', '3'],
+    ['0', '00', '.'],
+  ];
 
   return (
     <div className="emi">
-      <div className="emi__card">
-        <section className="emi__inputs" aria-labelledby={`${id}-title`}>
-          <header className="emi__header">
-            <h2 id={`${id}-title`} className="emi__title">Loan details</h2>
-            <button type="button" className="emi__reset" onClick={reset}>
-              Reset
+      {/* ---------------- Calculator device ---------------- */}
+      <div className="calc" onKeyDown={onDeviceKeyDown}>
+        <div className="calc__top">
+          <div>
+            <p className="calc__brand">EMI Calculator</p>
+            <p className="calc__model">Reducing-balance method</p>
+          </div>
+          <div className="calc__top-right">
+            <div className="calc__solar" aria-hidden="true">
+              <span /><span /><span /><span />
+            </div>
+            <button
+              type="button"
+              className={`key key--ac${pressedKey === 'AC' ? ' is-pressed' : ''}`}
+              onClick={() => press('AC')}
+              aria-label="Reset all"
+            >
+              AC
             </button>
-          </header>
+          </div>
+        </div>
 
-          <form className="emi__form" noValidate onSubmit={(e) => e.preventDefault()}>
-            <Field
-              id={`${id}-amount`}
-              label="Loan amount"
-              prefix={currencySymbol(locale, currency)}
-              value={form.amount}
-              onChange={update('amount')}
-              onBlur={blur('amount')}
-              error={visibleError('amount')}
-              hint={`Allowed: ${money.format(LIMITS.amount.min)} – ${money.format(LIMITS.amount.max)}`}
-              inputMode="decimal"
-              slider={{ ...SLIDERS.amount, value: form.amount, onChange: slide('amount') }}
-              scale={[money.format(SLIDERS.amount.min), money.format(SLIDERS.amount.max)]}
-            />
-            <Field
-              id={`${id}-rate`}
-              label="Interest rate (p.a.)"
-              suffix="%"
-              value={form.rate}
-              onChange={update('rate')}
-              onBlur={blur('rate')}
-              error={visibleError('rate')}
-              hint={`Allowed: ${LIMITS.rate.min}% – ${LIMITS.rate.max}%`}
-              inputMode="decimal"
-              slider={{ ...SLIDERS.rate, value: form.rate, onChange: slide('rate') }}
-              scale={[`${SLIDERS.rate.min}%`, `${SLIDERS.rate.max}%`]}
-            />
-            <Field
-              id={`${id}-tenure`}
-              label="Loan tenure"
-              suffix={form.tenureUnit === 'months' ? 'mo' : 'yr'}
-              value={form.tenure}
-              onChange={update('tenure')}
-              onBlur={blur('tenure')}
-              error={visibleError('tenure')}
-              hint={`Allowed: ${tenureLimits.min} – ${tenureLimits.max} ${form.tenureUnit}`}
-              inputMode="numeric"
-              slider={{ ...tenureSlider, value: form.tenure, onChange: slide('tenure') }}
-              scale={[
-                `${tenureSlider.min} ${form.tenureUnit === 'months' ? 'mo' : 'yr'}`,
-                `${tenureSlider.max} ${form.tenureUnit === 'months' ? 'mo' : 'yr'}`,
-              ]}
-              addon={
-                <div className="emi__toggle" role="group" aria-label="Tenure unit">
-                  {['years', 'months'].map((unit) => (
-                    <button
-                      key={unit}
-                      type="button"
-                      aria-pressed={form.tenureUnit === unit}
-                      onClick={() => switchUnit(unit)}
-                    >
-                      {unit === 'years' ? 'Yr' : 'Mo'}
-                    </button>
-                  ))}
+        <form
+          className="calc__screen"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            calculate();
+          }}
+          aria-label="Calculator display"
+        >
+          {FIELDS.map((field) => {
+            const p = inputProps[field];
+            const error = visibleError(field);
+            const inputId = `${id}-${field}`;
+            return (
+              <div key={field}>
+                <div
+                  className={`calc__row${active === field ? ' is-active' : ''}${error ? ' is-error' : ''}`}
+                  onClick={() => selectField(field)}
+                >
+                  <label htmlFor={inputId}>{FIELD_LABELS[field]}</label>
+                  <div className="calc__value">
+                    {p.prefix && <span className="calc__unit" aria-hidden="true">{p.prefix}</span>}
+                    <input
+                      id={inputId}
+                      ref={(el) => (inputRefs.current[field] = el)}
+                      type="text"
+                      autoComplete="off"
+                      inputMode={p.inputMode}
+                      value={p.display}
+                      onFocus={() => setActive(field)}
+                      onChange={(e) => setField(field, e.target.value.replace(/,/g, ''))}
+                      onBlur={() => setTouched((t) => ({ ...t, [field]: true }))}
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={error ? `${inputId}-error` : undefined}
+                    />
+                    {p.suffix && <span className="calc__unit" aria-hidden="true">{p.suffix}</span>}
+                  </div>
                 </div>
-              }
-            />
-          </form>
-        </section>
-
-        <section className="emi__results" aria-live="polite" aria-label="Results">
-          {result ? (
-            <>
-              <div className="emi__primary">
-                <span className="emi__label">Monthly EMI</span>
-                <strong className="emi__emi" data-testid="emi-value">
-                  {moneyPrecise.format(result.emi)}
-                </strong>
-                <span className="emi__sub">
-                  {values.tenureMonths} months · {values.annualRate}% p.a.
-                </span>
+                {error && (
+                  <p id={`${inputId}-error`} className="calc__error" role="alert">
+                    {error}
+                  </p>
+                )}
               </div>
+            );
+          })}
 
-              <Donut3D principalShare={principalShare} />
-
-              <dl className="emi__summary">
-                <div>
-                  <dt><i className="emi__dot emi__dot--principal" />Principal amount</dt>
-                  <dd>{money.format(values.principal)}</dd>
-                </div>
-                <div>
-                  <dt><i className="emi__dot emi__dot--interest" />Total interest</dt>
-                  <dd data-testid="interest-value">{money.format(result.totalInterest)}</dd>
-                </div>
-                <div className="emi__summary-total">
-                  <dt>Total payable</dt>
-                  <dd>{money.format(result.totalPayment)}</dd>
-                </div>
-              </dl>
-
-              <button
-                type="button"
-                className="emi__cta"
-                aria-expanded={showSchedule}
-                onClick={() => setShowSchedule((s) => !s)}
-              >
-                {showSchedule ? 'Hide' : 'Show'} yearly breakdown
-              </button>
-            </>
-          ) : (
-            <div className="emi__empty">
-              <p className="emi__empty-title">No result yet</p>
-              <p>Enter valid loan details to see your EMI.</p>
+          <div className="calc__result" aria-live="polite">
+            <div className="calc__result-head">
+              <span>EMI / month</span>
+              {isStale && result && <span className="calc__stale">Press = to update</span>}
             </div>
-          )}
-        </section>
+            <strong
+              key={flash}
+              className={`calc__emi${isStale ? ' is-stale' : ''}`}
+              data-testid="emi-value"
+            >
+              {result ? moneyPrecise.format(result.emi) : '– – –'}
+            </strong>
+            <dl className="calc__mini">
+              <div>
+                <dt>Total interest</dt>
+                <dd data-testid="interest-value">{result ? money.format(result.totalInterest) : '–'}</dd>
+              </div>
+              <div>
+                <dt>Total payable</dt>
+                <dd>{result ? money.format(result.totalPayment) : '–'}</dd>
+              </div>
+            </dl>
+          </div>
+          {/* Lets Enter submit the form from inside a field */}
+          <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
+        </form>
 
-        {result && showSchedule && (
-          <section className="emi__schedule" aria-label="Yearly breakdown">
-            <div className="emi__table-wrap">
-              <table className="emi__table">
-                <thead>
-                  <tr>
-                    <th scope="col">Year</th>
-                    <th scope="col">Principal paid</th>
-                    <th scope="col">Interest paid</th>
-                    <th scope="col">Closing balance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {schedule.map((row) => (
-                    <tr key={row.year}>
-                      <td>{row.year}</td>
-                      <td>{money.format(row.principalPaid)}</td>
-                      <td>{money.format(row.interestPaid)}</td>
-                      <td>{money.format(row.balance)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+        <div className="calc__keys">
+          {FIELDS.map((field) => (
+            <button
+              key={field}
+              type="button"
+              className="key key--field"
+              aria-pressed={active === field}
+              onClick={() => selectField(field)}
+            >
+              {FIELD_KEYS[field]}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`key key--field key--unit${pressedKey === 'unit' ? ' is-pressed' : ''}`}
+            onClick={switchUnit}
+            aria-label={`Switch tenure to ${form.tenureUnit === 'years' ? 'months' : 'years'}`}
+          >
+            <span className={form.tenureUnit === 'years' ? 'on' : ''}>Yr</span>
+            <span className={form.tenureUnit === 'months' ? 'on' : ''}>Mo</span>
+          </button>
+
+          {keypad.flat().map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={`key${['⌫', 'C'].includes(k) ? ' key--fn' : ''}${pressedKey === k ? ' is-pressed' : ''}`}
+              onClick={() => press(k)}
+              disabled={k === '.' && active === 'tenure'}
+              aria-label={k === '⌫' ? 'Delete last digit' : k === 'C' ? 'Clear field' : undefined}
+            >
+              {k}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`key key--eq${pressedKey === '=' ? ' is-pressed' : ''}`}
+            onClick={() => press('=')}
+            aria-label="Calculate"
+          >
+            =
+          </button>
+        </div>
+
+        <p className="calc__help">
+          Tap a row or key to pick a field · Enter digits · Press <b>=</b> to calculate
+        </p>
       </div>
+
+      {/* ---------------- Explanation panel ---------------- */}
+      <section className="explain" aria-labelledby={`${id}-explain`}>
+        <h2 id={`${id}-explain`} className="explain__title">How your EMI is worked out</h2>
+
+        {result ? (
+          <>
+            <div className="explain__chart">
+              <Donut3D principalShare={principalShare} />
+              <ul className="explain__legend">
+                <li>
+                  <i className="dot dot--principal" />
+                  <span>Principal</span>
+                  <b>{money.format(calculated.principal)}</b>
+                  <small>{principalShare.toFixed(1)}%</small>
+                </li>
+                <li>
+                  <i className="dot dot--interest" />
+                  <span>Interest</span>
+                  <b>{money.format(result.totalInterest)}</b>
+                  <small>{(100 - principalShare).toFixed(1)}%</small>
+                </li>
+              </ul>
+            </div>
+
+            <ol className="explain__steps">
+              <li>
+                <span className="explain__sym">P</span>
+                <span>Loan amount</span>
+                <b>{money.format(calculated.principal)}</b>
+              </li>
+              <li>
+                <span className="explain__sym">r</span>
+                <span>Monthly rate = {calculated.annualRate}% ÷ 12 ÷ 100</span>
+                <b>{(calculated.annualRate / 1200).toFixed(6)}</b>
+              </li>
+              <li>
+                <span className="explain__sym">n</span>
+                <span>Number of monthly payments</span>
+                <b>{calculated.tenureMonths}</b>
+              </li>
+              <li className="explain__formula">
+                <span className="explain__sym">=</span>
+                <span>
+                  EMI = P × r × (1 + r)<sup>n</sup> ÷ ((1 + r)<sup>n</sup> − 1)
+                </span>
+                <b>{moneyPrecise.format(result.emi)}</b>
+              </li>
+              <li>
+                <span className="explain__sym">Σ</span>
+                <span>Total interest = EMI × n − P</span>
+                <b>{money.format(result.totalInterest)}</b>
+              </li>
+            </ol>
+
+            <button
+              type="button"
+              className="explain__toggle"
+              aria-expanded={showSchedule}
+              onClick={() => setShowSchedule((s) => !s)}
+            >
+              {showSchedule ? 'Hide' : 'Show'} yearly breakdown
+            </button>
+
+            {showSchedule && (
+              <div className="explain__table-wrap">
+                <table className="explain__table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Year</th>
+                      <th scope="col">Principal</th>
+                      <th scope="col">Interest</th>
+                      <th scope="col">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {schedule.map((row) => (
+                      <tr key={row.year}>
+                        <td>{row.year}</td>
+                        <td>{money.format(row.principalPaid)}</td>
+                        <td>{money.format(row.interestPaid)}</td>
+                        <td>{money.format(row.balance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="explain__empty">
+            Enter valid loan details and press <b>=</b> to see the working.
+          </p>
+        )}
+
+        <p className="explain__note">
+          Allowed: amount {money.format(LIMITS.amount.min)} – {money.format(LIMITS.amount.max)}, rate{' '}
+          {LIMITS.rate.min}–{LIMITS.rate.max}%, tenure {LIMITS.tenureYears.min}–{LIMITS.tenureYears.max} years.
+        </p>
+      </section>
     </div>
   );
 }
+
+/* ---------------- helpers ---------------- */
 
 function currencySymbol(locale, currency) {
   const part = new Intl.NumberFormat(locale, { style: 'currency', currency })
@@ -263,57 +429,24 @@ function currencySymbol(locale, currency) {
   return part ? part.value : currency;
 }
 
-function Field({ id, label, prefix, suffix, hint, error, addon, slider, scale, ...inputProps }) {
-  const describedBy = error ? `${id}-error` : `${id}-hint`;
-  const numeric = Number(String(slider.value).replace(/,/g, ''));
-  const clamped =
-    slider.value !== '' && Number.isFinite(numeric)
-      ? Math.min(Math.max(numeric, slider.min), slider.max)
-      : slider.min;
-  const fill = ((clamped - slider.min) / (slider.max - slider.min)) * 100;
+/** Returns the new field value after a keypad key (C, ⌫, digits, "00", "."). */
+export function applyKey(current, key, field) {
+  if (key === 'C') return '';
+  if (key === '⌫') return current.slice(0, -1);
+  if (key === '.' && (field === 'tenure' || current.includes('.'))) return current;
+  if (key === '00' && (current === '' || current === '0')) return current;
+  if (current.replace('.', '').length >= MAX_DIGITS) return current;
+  if (key === '.') return (current === '' ? '0' : current) + '.';
+  return (current === '0' ? '' : current) + key;
+}
 
-  return (
-    <div className={`emi__field${error ? ' emi__field--error' : ''}`}>
-      <div className="emi__field-row">
-        <label htmlFor={id}>{label}</label>
-        <div className="emi__field-controls">
-          {addon}
-          <div className="emi__value">
-            {prefix && <span className="emi__affix" aria-hidden="true">{prefix}</span>}
-            <input
-              id={id}
-              type="text"
-              autoComplete="off"
-              aria-invalid={Boolean(error)}
-              aria-describedby={describedBy}
-              {...inputProps}
-            />
-            {suffix && <span className="emi__affix" aria-hidden="true">{suffix}</span>}
-          </div>
-        </div>
-      </div>
-      <input
-        type="range"
-        className="emi__range"
-        aria-label={`${label} slider`}
-        min={slider.min}
-        max={slider.max}
-        step={slider.step}
-        value={clamped}
-        onChange={slider.onChange}
-        style={{ '--fill': `${fill}%` }}
-      />
-      <div className="emi__scale" aria-hidden="true">
-        <span>{scale[0]}</span>
-        <span>{scale[1]}</span>
-      </div>
-      {error ? (
-        <p id={`${id}-error`} className="emi__error" role="alert">{error}</p>
-      ) : (
-        <p id={`${id}-hint`} className="emi__sr-only">{hint}</p>
-      )}
-    </div>
-  );
+/** Adds digit grouping to the integer part while preserving what the user is typing. */
+export function groupDigits(raw, locale = 'en-IN') {
+  const str = String(raw ?? '');
+  if (!/^\d*\.?\d*$/.test(str) || str === '') return str;
+  const [int, dec] = str.split('.');
+  const grouped = int === '' ? '' : Number(int).toLocaleString(locale, { maximumFractionDigits: 0 });
+  return dec !== undefined ? `${grouped || '0'}.${dec}` : grouped;
 }
 
 /** Extruded donut chart: identical SVG rings stacked along the Z axis in CSS 3D space. */
@@ -325,11 +458,11 @@ function Donut3D({ principalShare }) {
 
   return (
     <div
-      className="emi__donut"
+      className="donut"
       role="img"
       aria-label={`Principal ${principalShare.toFixed(1)}%, interest ${(100 - principalShare).toFixed(1)}% of total payable`}
     >
-      <svg width="0" height="0" className="emi__defs" aria-hidden="true" focusable="false">
+      <svg width="0" height="0" className="donut__defs" aria-hidden="true" focusable="false">
         <defs>
           <linearGradient id={`p${uid}`} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor="#7c83ff" />
@@ -341,34 +474,30 @@ function Donut3D({ principalShare }) {
           </linearGradient>
         </defs>
       </svg>
-      <div className="emi__donut-shadow" />
-      <div className="emi__donut-stack">
+      <div className="donut__shadow" />
+      <div className="donut__stack">
         {Array.from({ length: DONUT_LAYERS }, (_, layer) => (
           <svg
             key={layer}
             viewBox="0 0 200 200"
-            className="emi__donut-layer"
+            className="donut__layer"
             style={{ '--z': layer, '--shade': layer === DONUT_LAYERS - 1 ? 1 : 0.45 + layer * 0.03 }}
             aria-hidden="true"
           >
-            <circle cx="100" cy="100" r={r} fill="none" stroke={`url(#i${uid})`} strokeWidth="20" />
+            <circle cx="100" cy="100" r={r} fill="none" stroke={`url(#i${uid})`} strokeWidth="22" />
             <circle
               cx="100"
               cy="100"
               r={r}
               fill="none"
               stroke={`url(#p${uid})`}
-              strokeWidth="20"
+              strokeWidth="22"
               strokeDasharray={`${principalLen} ${c}`}
               transform="rotate(-90 100 100)"
-              className="emi__donut-principal"
+              className="donut__principal"
             />
           </svg>
         ))}
-      </div>
-      <div className="emi__donut-center" aria-hidden="true">
-        <span>Principal</span>
-        <strong>{principalShare.toFixed(0)}%</strong>
       </div>
     </div>
   );

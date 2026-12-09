@@ -8,15 +8,17 @@ A self-contained React component that calculates the monthly EMI (Equated Monthl
 
 ## Features
 
-- **Inputs:** loan amount, annual interest rate and tenure, each with a text field and a synced slider. Tenure switches between years and months, and the value is converted when you switch.
-- **Validation:** required fields, numeric format, sensible ranges, whole-number tenure. Errors are shown inline once a field has been visited, so users aren't interrupted mid-typing.
-- **Outputs:** monthly EMI, total interest, total payable, a 3D principal-vs-interest donut chart, and an optional year-by-year amortisation table.
-- **Readable numbers:** the loan amount is shown with digit grouping (e.g. 5,00,000) once you leave the field.
-- **Live results:** values update as you type; no submit button needed.
-- **Accessible:** labelled inputs, `aria-invalid` / `aria-describedby` for errors, a polite live region for results, keyboard-friendly controls.
-- **Clean, modern look:** a single card split into inputs and results, thin dividers instead of boxes, an extruded 3D donut chart, raised slider handles and button, over an animated perspective-grid background. Built with plain CSS 3D transforms (no 3D library); motion is switched off for users who prefer reduced motion.
-- **Responsive** down to 320 px wide, styled with scoped CSS variables so it can be re-themed.
-- **Tested:** unit tests for the maths and validation, plus component tests with Testing Library.
+- **Looks and works like a real calculator.** A 3D handheld device with a glowing LCD display and a number keypad, so it's obvious how to use it at a glance.
+- **Three simple steps:** pick a field (tap its row on the display, or the Amount / Rate / Tenure key), enter digits on the keypad, press **=**.
+- **Keypad:** digits, `00`, `.`, `⌫` (delete last digit), `C` (clear field), `AC` (reset all), `Yr/Mo` (switch tenure unit and convert the value), and a tall `=` key.
+- **Keyboard friendly:** you can also type straight into the display, press Enter to calculate, and use ↑ / ↓ to move between fields.
+- **Validation:** required fields, numeric format, sensible ranges and whole-number tenure. Errors appear on the display in red when you press **=**, and the last valid result stays visible.
+- **Outputs:** monthly EMI, total interest and total payable on the display. When you change a value, the result dims and shows *"Press = to update"* until you recalculate.
+- **"How your EMI is worked out" panel:** a 3D principal-vs-interest donut, the formula with your own numbers plugged in (P, r, n), and an optional year-by-year repayment table.
+- **Readable numbers:** amounts use digit grouping (5,00,000) via `Intl.NumberFormat`.
+- **Accessible:** real labelled inputs, `aria-invalid` / `aria-describedby` for errors, a live region for results and named keypad buttons.
+- **Responsive** down to 320 px wide. All 3D effects are plain CSS (no 3D library), and motion is turned off for users who prefer reduced motion.
+- **Tested:** unit tests for the maths, validation and keypad logic, plus component tests with Testing Library.
 
 ## Getting started
 
@@ -42,7 +44,7 @@ import EmiCalculator from './components/EmiCalculator.jsx';
   currency="INR"                 // any ISO 4217 code, e.g. "USD"
   locale="en-IN"                 // used for number formatting
   defaultValues={{ amount: '500000', rate: '8.5', tenure: '5', tenureUnit: 'years' }}
-  onCalculate={(result) => console.log(result)} // { principal, annualRate, tenureMonths, emi, totalInterest, totalPayment } or null
+  onCalculate={(result) => console.log(result)} // fired on "=": { principal, annualRate, tenureMonths, emi, totalInterest, totalPayment } or null
 />
 ```
 
@@ -82,8 +84,8 @@ Calculations use full precision; rounding happens only when values are displayed
 ```
 src/
 ├── components/
-│   ├── EmiCalculator.jsx       # UI component
-│   ├── EmiCalculator.css       # Scoped styles (CSS variables, dark mode)
+│   ├── EmiCalculator.jsx       # Calculator device + explanation panel
+│   ├── EmiCalculator.css       # Scoped styles (CSS variables, CSS 3D)
 │   └── EmiCalculator.test.jsx  # Component tests
 ├── lib/
 │   ├── emi.js                  # Pure EMI + amortisation functions
@@ -98,7 +100,9 @@ src/
 
 - **Logic is separated from UI.** `emi.js` and `validation.js` are plain functions with no React dependency, which keeps them easy to test and reuse (for example on a server or in another framework).
 - **Inputs are kept as strings.** This lets the form tell apart "empty", "not a number" and "out of range", and lets users clear a field without it snapping back to `0`.
-- **Errors appear on blur, results update live.** Showing "minimum 1,000" while someone is still typing the first digit is noisy, so errors wait until the field is left, while valid results appear immediately.
+- **A calculator metaphor for clarity.** Everyone knows how a calculator works, so the UI borrows that model: choose, type, press **=**. Results only change on **=**, which makes cause and effect obvious, and a "Press = to update" hint covers the in-between state.
+- **Show the working.** The explanation panel plugs the user's own numbers into the formula, so a reviewer can verify the result by hand.
+- **Keypad edits are pure functions.** `applyKey()` decides what each key does to a value and is unit-tested on its own; state updates are functional, so fast taps never read an outdated value.
 - **3D effects use CSS only.** Transforms, layered SVG and shadows give depth without pulling in a WebGL library, keeping the bundle small (about 50 KB gzipped).
 - **Formatting is locale-aware** through `Intl.NumberFormat`, so switching currency or locale is a prop change.
 

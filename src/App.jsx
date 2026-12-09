@@ -12,14 +12,15 @@ export default function App() {
 
       <main className="page__inner">
         <header className="hero">
-          <span className="hero__badge">Loan planner</span>
+          <span className="hero__badge">Loan EMI calculator</span>
           <h1 className="hero__title">
             Know your <span>EMI</span> before you sign.
           </h1>
-          <p className="hero__lead">
-            Adjust the amount, rate and tenure to see your monthly instalment, total interest
-            and a year-by-year repayment plan instantly.
-          </p>
+          <ol className="hero__steps">
+            <li><b>1</b> Pick a field: Amount, Rate or Tenure</li>
+            <li><b>2</b> Type the value on the keypad</li>
+            <li><b>3</b> Press <kbd>=</kbd> to see your EMI</li>
+          </ol>
         </header>
 
         <EmiCalculator />
